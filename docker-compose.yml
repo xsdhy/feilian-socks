@@ -1,0 +1,65 @@
+services:
+  vpn-proxy:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: vpn-proxy
+    restart: unless-stopped
+
+    # ---- VPN 必需权限 ----
+    devices:
+      # TUN 设备：VPN 隧道需要
+      - /dev/net/tun:/dev/net/tun
+    cap_add:
+      # NET_ADMIN：修改路由表、iptables、创建 TUN 设备
+      - NET_ADMIN
+      # SYS_ADMIN：部分 VPN 客户端需要（如 mount 操作）
+      - SYS_ADMIN
+    sysctls:
+      # 启用 IP 转发（VPN 流量转发必需）
+      - net.ipv4.ip_forward=1
+      # 禁用 IPv6（避免路由冲突）
+      - net.ipv6.conf.all.disable_ipv6=1
+
+    ports:
+      # VNC 客户端连接端口（可选，配置完 VPN 后可关闭）
+      - "${VNC_PORT:-5901}:${VNC_PORT:-5901}"
+      # noVNC 浏览器访问端口（推荐使用，配置完 VPN 后可关闭）
+      - "${NOVNC_PORT:-6080}:${NOVNC_PORT:-6080}"
+      # SOCKS5 代理端口 —— 核心对外服务端口
+      - "${SOCKS5_HOST_PORT:-11080}:${SOCKS5_PORT:-1080}"
+
+    environment:
+      # VNC 配置
+      - VNC_PASSWORD=${VNC_PASSWORD:-changeme}
+      - VNC_RESOLUTION=${VNC_RESOLUTION:-1280x720}
+      - VNC_PORT=${VNC_PORT:-5901}
+      - NOVNC_PORT=${NOVNC_PORT:-6080}
+      # SOCKS5 配置
+      - SOCKS5_PORT=${SOCKS5_PORT:-1080}
+      # SOCKS5 认证（留空则不认证，生产环境建议启用）
+      - SOCKS5_USER=${SOCKS5_USER:-}
+      - SOCKS5_PASS=${SOCKS5_PASS:-}
+
+    volumes:
+      # 持久化 VPN 配置和登录态（避免每次重启都要重新登录）
+      - vpn-data:/home/feilian
+      # 同步宿主机时区
+      - /etc/localtime:/etc/localtime:ro
+
+    # DNS 配置（避免 VPN 连接后 DNS 解析问题）
+    dns:
+      - 8.8.8.8
+      - 114.114.114.114
+
+    # 日志配置（限制日志文件大小）
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+# 持久化卷：存储 VPN 配置、桌面设置等
+volumes:
+  vpn-data:
+    driver: local
